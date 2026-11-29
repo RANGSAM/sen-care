@@ -403,7 +403,8 @@ function lineChart(el, { points, h = 260, yMax, yLabel, phaseX, phaseLabel, ref,
     for (let i = from; i <= to; i++) { const v = series[i]; if (v == null) { pen = false; continue; } d += (pen ? "L" : "M") + x(i).toFixed(1) + "," + y(v).toFixed(1); pen = true; }
     svgEl("path", { d, fill: "none", stroke: col, "stroke-width": w, "stroke-linejoin": "round", "stroke-linecap": "round" }, f.svg);
   };
-  if (splitAt != null && splitAt > 0) { seg(0, splitAt, baseColor, 2); seg(splitAt, series.length - 1, color, 3); }
+  // ไม่ลากเส้นเชื่อมข้ามเส้นแบ่งระยะ A–B ตามธรรมเนียมกราฟการวิจัยกรณีเดี่ยว (Cooper et al., 2020)
+  if (splitAt != null && splitAt > 0) { seg(0, splitAt - 1, baseColor, 2); seg(splitAt, series.length - 1, color, 3); }
   else seg(0, series.length - 1, color, 2.4);
   if (!dots) points.forEach((p, i) => { if (p.y != null) { const last = i === points.length - 1; svgEl("circle", { cx: x(i), cy: y(p.y), r: last ? 5.5 : 3.5, fill: last ? color : "#fff", stroke: color, "stroke-width": 2 }, f.svg); } });
   if (endLabel) {
@@ -1156,7 +1157,7 @@ function renderStudents() {
     <div class="kpis">
       <div class="kpi"><b style="color:#7C847E">${g2.baseline_mean ?? "–"}</b><span>เฉลี่ยก่อนเริ่มแผน (ค่าเฉลี่ยของอัตรารายวัน ครั้งต่อชั่วโมง)</span></div>
       <div class="kpi"><b style="color:#3E86BF">${g2.intervention_mean ?? "–"}</b><span>เฉลี่ยหลังเริ่มแผน (ทุกวันหลังเริ่มแผน ครั้งต่อชั่วโมง)</span></div>
-      <div class="kpi"><b>${g2.nap == null ? "–" : Math.round(g2.nap * 100) + "%"}</b><span>สัดส่วนคู่วันที่หลังเริ่มแผนดีกว่าก่อนแผน คู่ที่เท่ากันนับครึ่ง (NAP · เทียบกับ 4 สัปดาห์แรกหลังเริ่มแผน)${g2.nap_ci ? `<br>ช่วงความเชื่อมั่น 95%: ${Math.round(g2.nap_ci[0] * 100)}–${Math.round(g2.nap_ci[1] * 100)}%` : ""}</span></div>
+      <div class="kpi"><b>${g2.nap == null ? "–" : Math.round(g2.nap * 100) + "%"}</b><span>สัดส่วนคู่วันที่หลังเริ่มแผนดีกว่าก่อนแผน คู่ที่เท่ากันนับครึ่ง (NAP · เทียบกับ 4 สัปดาห์แรกหลังเริ่มแผน · ใช้ข้อมูลก่อนแผน ${g2.baseline_days} วัน และหลังแผน ${g2.treat_days} วัน)${g2.nap_ci ? `<br>ช่วงความเชื่อมั่น 95%: ${Math.round(g2.nap_ci[0] * 100)}–${Math.round(g2.nap_ci[1] * 100)}%` : ""}</span></div>
     </div>
     <div class="fine">ความน่าเชื่อถือของข้อมูล: เมื่อมีผู้สังเกตคนที่สองบันทึกพร้อมครู ผลตรงกัน ${g2.ioa_pct == null ? "–" : g2.ioa_pct + "%"} (ค่า IOA ของนักเรียนคนนี้ จาก ${g2.ioa_n} คาบ · ควรได้ 80% ขึ้นไป) · ครูสังเกตรวม ${g2.hours_total} ชม. · ไม่มีข้อมูล ${g2.missing_days} วัน (ขาดเรียน ${g2.absent_days} วัน${g2.not_enrolled_days ? ` · ยังไม่ย้ายเข้า ${g2.not_enrolled_days} วัน` : ""} · ที่เหลือเป็นวันสอบหรือกิจกรรมโรงเรียน) · ครูแทนบันทึก ${g2.substitute_days} วัน${st.transfer ? ` · ย้ายเข้าเมื่อ ${thd(st.enrolled)}` : ""}</div>
     <div class="chart" id="g02"></div>
@@ -1204,7 +1205,8 @@ function renderStudents() {
     { yMax: 1, fmt: v => Math.round(v * 100) + "%", tipFn: d => `<b>สัปดาห์ ${d.label}</b>ทำสำเร็จ ${d.raw.success} จาก ${d.raw.valid} ครั้งที่ควรใช้ทักษะ`, h: 230, labelIdx: weeklyLabelIdx(g.weekly) });
   // G02
   lineChart($("#g02"), {
-    points: pts, smooth: movingAvg(pts.map(p => p.y)), phaseX, splitAt: phaseX, endLabel: v => v.toFixed(2) + " ครั้ง/ชม.", phaseLabel: "เริ่มใช้แผน " + thd(g2.intervention_start),
+    // เส้นค่าเฉลี่ยเคลื่อนที่คำนวณแยกแต่ละระยะ ไม่ให้ค่าระยะเส้นฐานไปปนกับวันแรก ๆ หลังเริ่มแผน (หลักการกราฟกรณีเดี่ยว)
+    points: pts, smooth: phaseX > 0 ? movingAvg(pts.slice(0, phaseX).map(p => p.y)).concat(movingAvg(pts.slice(phaseX).map(p => p.y))) : movingAvg(pts.map(p => p.y)), phaseX, splitAt: phaseX, endLabel: v => v.toFixed(2) + " ครั้ง/ชม.", phaseLabel: "เริ่มใช้แผน " + thd(g2.intervention_start),
     fmtY: v => (+v).toFixed(1), yLabel: "ครั้ง/ชม.",
     tipFn: p => `<b>${p.label}</b>` + (p.raw.rate == null ? `ไม่มีข้อมูล: ${esc(p.raw.note || "ไม่ได้สังเกต")}` : `${p.raw.events} ครั้ง ใน ${p.raw.hours} ชม.<br>= ${p.raw.rate.toFixed(2)} ครั้ง/ชม.` + (p.raw.note ? `<br>${esc(p.raw.note)}` : "") + (p.raw.sub ? "<br>บางคาบบันทึกโดยครูแทน" : "")),
   });
@@ -1601,10 +1603,12 @@ function renderEntry() {
   $("#page-entry").innerHTML = `
   <div class="card"><div class="kicker">บันทึกข้อมูลใหม่ (ทดลองให้ระบบประมวลผล)</div>
     <h2 class="takeaway">เพิ่มข้อมูลแล้วดูกราฟของนักเรียนเปลี่ยนตามทันที</h2>
+    <p class="fine" style="color:#9A6A12;margin:2px 0 8px">ต้นแบบนี้ใช้สาธิตด้วยข้อมูลจำลองเท่านั้น โปรดอย่าบันทึกข้อมูลจริงของนักเรียนหรือครู</p>
     ${WHAT("ข้อมูลที่เพิ่มจะถูกรวมกับข้อมูลเดิม แล้วระบบคำนวณกราฟความก้าวหน้า แนวโน้มพฤติกรรม NAP ช่วงความเชื่อมั่น ตารางช่วงเวลา และสถานการณ์ของนักเรียนคนนั้นใหม่ในเบราว์เซอร์", [
       "ในระบบจริง ข้อมูลส่วนนี้มาจากการแตะปุ่มและพูดบันทึก หน้านี้จำลองผลลัพธ์หลังระบบถอดเสียงและครูยืนยันแล้ว",
       "ข้อมูลที่เพิ่มเก็บไว้ในเบราว์เซอร์นี้เท่านั้น ลบหรือล้างได้ทุกเมื่อ ไม่กระทบไฟล์ข้อมูลต้นฉบับ",
       "สิ่งที่คำนวณใหม่: กราฟและสถิติของนักเรียน ตารางช่วงเวลา กราฟสถานการณ์ และข้อเสนอแนะ R01 ทั้งกฎ (เลือกนักเรียนใหม่ได้ และคืนค่าเดิมเมื่อล้างข้อมูล) · สิ่งที่ยังใช้ผลเดิมจากตอนสร้างไฟล์ (snapshot): ข้อเสนอแนะ R02–R06 สรุปวันนี้ และหน้าคุณภาพระบบ",
+      "ทำไมห้ามใส่ข้อมูลจริง: ต้นแบบยังไม่มีระบบยืนยันตัวตน และข้อมูลที่เพิ่มเก็บไว้ในเบราว์เซอร์เครื่องนี้ จึงยังไม่มีการคุ้มครองข้อมูลตาม PDPA",
       "เวลาที่สังเกต: ถ้าคาบนั้นยังไม่มีบันทึกการสังเกต ต้องกรอกเวลาที่สังเกตจริง ระบบไม่เดาเวลาให้ เพราะเวลาเป็นตัวหารของอัตราพฤติกรรม",
       "หน้าภาพรวมระดับภาระงาน การเรียนรู้ของครู และคุณภาพระบบ ยังใช้ผลที่คำนวณไว้ล่วงหน้า"], "", "หน้านี้ทำอะไร")}</div>
   ${res}
